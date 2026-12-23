@@ -1,5 +1,6 @@
 import React from 'react';
 
+// Fills its container's width, up to `size` pixels.
 const CustomChessboard = ({ position, size = 500 }) => {
     // Parse FEN string to get piece positions
     const parseFEN = (fen) => {
@@ -55,7 +56,8 @@ const CustomChessboard = ({ position, size = 500 }) => {
     };
 
     const pieces = parseFEN(position);
-    const squareSize = size / 8;
+    // In cqw (1% of the board's width), so pieces and labels scale with the board
+    const squareSize = 100 / 8;
 
     // Create 8x8 grid
     const squares = [];
@@ -69,15 +71,13 @@ const CustomChessboard = ({ position, size = 500 }) => {
                 <div
                     key={`${row}-${col}`}
                     style={{
-                        width: squareSize,
-                        height: squareSize,
                         background: isLight
                             ? 'linear-gradient(135deg, #f0d9b5 0%, #e8d0ad 100%)'
                             : 'linear-gradient(135deg, #b58863 0%, #a87c5a 100%)',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        fontSize: squareSize * 0.7,
+                        fontSize: `${squareSize * 0.7}cqw`,
                         position: 'relative',
                         userSelect: 'none',
                         transition: 'all 0.2s ease'
@@ -85,7 +85,7 @@ const CustomChessboard = ({ position, size = 500 }) => {
                 >
                     {piece && (
                         <span style={{
-                            fontSize: squareSize * 0.8,
+                            fontSize: `${squareSize * 0.8}cqw`,
                             fontWeight: 'bold',
                             color: isWhitePiece ? '#ffffff' : '#1a1a1a',
                             textShadow: isWhitePiece
@@ -117,7 +117,7 @@ const CustomChessboard = ({ position, size = 500 }) => {
                             position: 'absolute',
                             top: 3,
                             left: 3,
-                            fontSize: squareSize * 0.18,
+                            fontSize: `max(8px, ${squareSize * 0.18}cqw)`,
                             color: isLight ? '#a87c5a' : '#e8d0ad',
                             fontWeight: 'bold',
                             fontFamily: 'monospace',
@@ -131,7 +131,7 @@ const CustomChessboard = ({ position, size = 500 }) => {
                             position: 'absolute',
                             bottom: 3,
                             right: 3,
-                            fontSize: squareSize * 0.18,
+                            fontSize: `max(8px, ${squareSize * 0.18}cqw)`,
                             color: isLight ? '#a87c5a' : '#e8d0ad',
                             fontWeight: 'bold',
                             fontFamily: 'monospace',
@@ -149,10 +149,12 @@ const CustomChessboard = ({ position, size = 500 }) => {
         <div
             style={{
                 display: 'grid',
-                gridTemplateColumns: 'repeat(8, 1fr)',
-                gridTemplateRows: 'repeat(8, 1fr)',
-                width: size,
-                height: size,
+                gridTemplateColumns: 'repeat(8, minmax(0, 1fr))',
+                gridTemplateRows: 'repeat(8, minmax(0, 1fr))',
+                width: '100%',
+                maxWidth: size,
+                aspectRatio: '1 / 1',
+                containerType: 'inline-size',
                 border: '4px solid #3a3a3a',
                 borderRadius: '8px',
                 overflow: 'hidden',

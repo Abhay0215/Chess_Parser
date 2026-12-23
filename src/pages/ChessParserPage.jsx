@@ -4,6 +4,9 @@ import InteractiveGrid from '../components/InteractiveGrid';
 import CustomCursor from '../components/CustomCursor';
 import CustomChessboard from '../components/CustomChessboard';
 
+const UPLOAD_FAILED = 'The upload did not go through. Please check your connection and try again.';
+const SLOW_UPLOAD_MS = 8000; // Reading a short sheet takes about 4 seconds
+
 const ChessParserPage = () => {
     const [boardPosition, setBoardPosition] = useState('start');
     const [moves, setMoves] = useState([]);
@@ -11,8 +14,14 @@ const ChessParserPage = () => {
     const [rawText, setRawText] = useState('');
     const [parsedText, setParsedText] = useState('');
     const [loading, setLoading] = useState(false);
+    const [slowUpload, setSlowUpload] = useState(false);
     const [error, setError] = useState(null);
     const [invalidMoves, setInvalidMoves] = useState(new Set());
+
+    // The backend sleeps after 15 minutes without visitors. Wake it while the visitor picks a photo.
+    useEffect(() => {
+        fetch(`${import.meta.env.VITE_API_URL}/api/`).catch(() => {});
+    }, []);
 
     // Replay moves whenever currentMoveIndex or moves change
     useEffect(() => {
@@ -50,7 +59,9 @@ const ChessParserPage = () => {
         if (!file) return;
 
         setLoading(true);
+        setSlowUpload(false);
         setError(null);
+        const slowTimer = setTimeout(() => setSlowUpload(true), SLOW_UPLOAD_MS);
 
         const formData = new FormData();
         formData.append('file', file);
@@ -61,11 +72,13 @@ const ChessParserPage = () => {
                 body: formData,
             });
 
+            const data = await response.json();
+
             if (!response.ok) {
-                throw new Error(`Error: ${response.statusText}`);
+                setError(typeof data.detail === 'string' ? data.detail : UPLOAD_FAILED);
+                return;
             }
 
-            const data = await response.json();
             const extractedMoves = data.moves || [];
 
             setRawText(data.raw_text || '');
@@ -80,9 +93,11 @@ const ChessParserPage = () => {
                 setBoardPosition('start');
             }
 
-        } catch (err) {
-            setError(err.message);
+        } catch {
+            // No connection, or a reply that is not JSON
+            setError(UPLOAD_FAILED);
         } finally {
+            clearTimeout(slowTimer);
             setLoading(false);
         }
     };
@@ -129,6 +144,8 @@ const ChessParserPage = () => {
                             <label className="block mb-4 text-sm font-medium text-slate-300">Upload Image</label>
                             <input
                                 type="file"
+                                // Browsers ignore picking the same file twice, so clear it to allow a retry
+                                onClick={(e) => { e.target.value = ''; }}
                                 onChange={handleFileUpload}
                                 accept="image/*"
                                 className="block w-full text-sm text-slate-300
@@ -139,7 +156,13 @@ const ChessParserPage = () => {
                                     hover:file:opacity-90
                                     cursor-pointer transition-all"
                             />
-                            {loading && <p className="mt-4 text-cyan-400 animate-pulse">Processing image... This may take a moment.</p>}
+                            {loading && (
+                                <p className="mt-4 text-cyan-400 animate-pulse">
+                                    {slowUpload
+                                        ? 'Still working. The server may be starting up, which can take about a minute.'
+                                        : 'Processing image... This may take a moment.'}
+                                </p>
+                            )}
                             {error && <p className="mt-4 text-red-400 bg-red-900/20 p-3 rounded-lg border border-red-900/50">{error}</p>}
                         </div>
 
@@ -151,7 +174,7 @@ const ChessParserPage = () => {
                                 />
                             </div>
 
-                            <div className="flex items-center gap-4">
+                            <div className="flex items-center gap-2 sm:gap-4">
                                 <button
                                     onClick={resetBoard}
                                     disabled={currentMoveIndex === -1}
@@ -166,7 +189,7 @@ const ChessParserPage = () => {
                                 >
                                     Prev
                                 </button>
-                                <span className="text-slate-400 font-mono w-20 text-center">
+                                <span className="text-slate-400 font-mono w-14 sm:w-20 text-center">
                                     {currentMoveIndex === -1 ? "Start" : `${Math.floor(currentMoveIndex / 2) + 1}${currentMoveIndex % 2 === 0 ? '.' : '...'}`}
                                 </span>
                                 <button
