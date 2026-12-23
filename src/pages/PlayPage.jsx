@@ -1,82 +1,94 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { Chess } from 'chess.js';
+import React, { useState, useEffect, useRef } from 'react';
+import { Chess, DEFAULT_POSITION } from 'chess.js';
+import { Chessboard } from 'react-chessboard';
 import InteractiveGrid from '../components/InteractiveGrid';
 import CustomCursor from '../components/CustomCursor';
-import CustomChessboard from '../components/CustomChessboard';
 import { useNavigate } from 'react-router-dom';
+
+const API_URL = import.meta.env.VITE_API_URL;
 
 const PlayPage = () => {
     const navigate = useNavigate();
-    const [game, setGame] = useState(new Chess());
-    const [fen, setFen] = useState('start');
+    const [fen, setFen] = useState(DEFAULT_POSITION);
+    const [selected, setSelected] = useState(null);
     const [isAiThinking, setIsAiThinking] = useState(false);
-    const [gameStatus, setGameStatus] = useState('');
+    const [aiFailed, setAiFailed] = useState(false);
+    const aiRequest = useRef(null);
 
-    const makeAiMove = useCallback(async (currentFen) => {
+    const game = new Chess(fen);
+    const isGameOver = game.isGameOver();
+    const gameStatus = game.isCheckmate() ? 'Checkmate!' : game.isDraw() ? 'Draw!' : '';
+    const isMovable = (square) => !isGameOver && game.turn() === 'w' && game.get(square)?.color === 'w';
+
+    // The backend sleeps after 15 minutes without visitors. Wake it before the first move.
+    useEffect(() => {
+        fetch(`${API_URL}/api/`).catch(() => {});
+    }, []);
+
+    const makeAiMove = async (currentFen) => {
+        const request = new AbortController();
+        aiRequest.current = request;
         setIsAiThinking(true);
+        setAiFailed(false);
+
         try {
-            const response = await fetch(`${import.meta.env.VITE_API_URL}/api/engine/move`, {
+            // Small delay to make it feel natural
+            await new Promise((resolve) => setTimeout(resolve, 500));
+            const response = await fetch(`${API_URL}/api/engine/move`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
                 },
                 body: JSON.stringify({ fen: currentFen }),
+                signal: request.signal,
             });
 
             if (!response.ok) throw new Error('Failed to get AI move');
 
             const data = await response.json();
-            if (data.move) {
-                setGame(prevGame => {
-                    const newGame = new Chess(prevGame.fen());
-                    newGame.move(data.move);
-                    setFen(newGame.fen());
-                    return newGame;
-                });
-            }
+            const newGame = new Chess(currentFen);
+            newGame.move(data.move);
+
+            // A new game may have started while the AI was thinking
+            if (request.signal.aborted) return;
+            setFen(newGame.fen());
+            setIsAiThinking(false);
         } catch (error) {
+            if (request.signal.aborted) return;
             console.error("Error getting AI move:", error);
-        } finally {
+            setAiFailed(true);
             setIsAiThinking(false);
         }
-    }, []);
+    };
 
-    function onDrop(sourceSquare, targetSquare) {
-        if (isAiThinking || game.isGameOver()) return false;
+    const movePiece = (from, to) => {
+        if (!isMovable(from)) return false;
 
+        const newGame = new Chess(fen);
         try {
-            const move = game.move({
-                from: sourceSquare,
-                to: targetSquare,
-                promotion: 'q',
-            });
-
-            if (move === null) return false;
-
-            setFen(game.fen());
-
-            if (!game.isGameOver()) {
-                // Small delay to make it feel natural
-                setTimeout(() => makeAiMove(game.fen()), 500);
-            }
-            return true;
+            newGame.move({ from, to, promotion: 'q' });
         } catch {
-            return false;
+            return false; // Illegal move
         }
-    }
 
-    useEffect(() => {
-        if (game.isCheckmate()) setGameStatus('Checkmate!');
-        else if (game.isDraw()) setGameStatus('Draw!');
-        else if (game.isGameOver()) setGameStatus('Game Over!');
-        else setGameStatus('');
-    }, [game, fen]);
+        setFen(newGame.fen());
+        setSelected(null);
+        if (!newGame.isGameOver()) makeAiMove(newGame.fen());
+        return true;
+    };
+
+    // Click or tap a piece, then the square to move it to
+    const handleSquareClick = ({ square }) => {
+        if (selected && movePiece(selected, square)) return;
+        setSelected(square !== selected && isMovable(square) ? square : null);
+    };
 
     const resetGame = () => {
-        const newGame = new Chess();
-        setGame(newGame);
-        setFen('start');
-        setGameStatus('');
+        aiRequest.current?.abort();
+        setFen(DEFAULT_POSITION);
+        setSelected(null);
+        setIsAiThinking(false);
+        setAiFailed(false);
     };
 
     return (
@@ -101,19 +113,37 @@ const PlayPage = () => {
 
                 <div className="bg-white/5 p-8 rounded-2xl border border-white/10 backdrop-blur-md shadow-xl flex flex-col items-center gap-6 w-full max-w-[600px]">
                     <div className="w-full aspect-square">
-                        <CustomChessboard
-                            position={fen}
-                            onPieceDrop={onDrop}
+                        <Chessboard
+                            options={{
+                                position: fen,
+                                canDragPiece: ({ square }) => isMovable(square),
+                                onPieceDrop: ({ sourceSquare, targetSquare }) => movePiece(sourceSquare, targetSquare),
+                                onSquareClick: handleSquareClick,
+                                squareStyles: selected ? { [selected]: { boxShadow: 'inset 0 0 0 4px #06b6d4' } } : {},
+                                allowDrawingArrows: false,
+                                boardStyle: { borderRadius: '8px', overflow: 'hidden' },
+                                lightSquareStyle: { backgroundColor: '#f0d9b5' },
+                                darkSquareStyle: { backgroundColor: '#b58863' },
+                            }}
                         />
                     </div>
 
-                    <div className="flex items-center justify-between w-full">
+                    <div className="flex flex-wrap items-center justify-between gap-3 w-full">
                         <div className="flex items-center gap-3">
-                            <div className={`w-3 h-3 rounded-full ${isAiThinking ? 'bg-yellow-400 animate-pulse' : 'bg-green-500'}`}></div>
+                            <div className={`w-3 h-3 rounded-full ${aiFailed ? 'bg-red-400' : isAiThinking ? 'bg-yellow-400 animate-pulse' : 'bg-green-500'}`}></div>
                             <span className="text-slate-300 font-medium">
-                                {isAiThinking ? "AI is thinking..." : "Your Turn"}
+                                {isGameOver ? "Game Over" : isAiThinking ? "AI is thinking..." : aiFailed ? "The AI did not answer" : "Your Turn"}
                             </span>
                         </div>
+
+                        {aiFailed && (
+                            <button
+                                onClick={() => makeAiMove(fen)}
+                                className="text-cyan-300 font-bold text-sm underline"
+                            >
+                                Try again
+                            </button>
+                        )}
 
                         {gameStatus && (
                             <span className="text-cyan-400 font-bold animate-pulse">

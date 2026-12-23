@@ -52,7 +52,8 @@ const CustomChessboard = ({ position, size = 500 }) => {
             n: String.fromCharCode(9822),
             p: String.fromCharCode(9823),
         };
-        return pieces[piece] || '';
+        // U+FE0E asks for the text symbol. Without it, Windows shows black pawns as emoji.
+        return pieces[piece] ? pieces[piece] + '\uFE0E' : '';
     };
 
     const pieces = parseFEN(position);
